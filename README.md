@@ -2,33 +2,37 @@
 
 [Simplified Chinese](README.zh.md)
 
-Memory Guard watches the Mac apps you choose and can pause or end the process behind runaway memory growth.
+Memory Guard watches the Mac apps you choose and can force-end the process behind runaway memory growth.
 
 ## Product statement
 
 Memory Guard started with a Codex session whose memory use suddenly climbed into the tens of gigabytes and crashed the Mac. The aim was to catch that kind of spike while there was still enough memory to respond.
 
-It follows Codex and its verified bundled helpers, measuring both their combined footprint and how quickly each process is growing. When the group crosses a threshold and growth is confirmed, Memory Guard can pause the process responsible. At the emergency threshold it can end that process to release its memory.
+It follows Codex and its verified bundled helpers, measuring both their combined footprint and how quickly each process is growing. When the group reaches its Emergency threshold and abnormal growth is confirmed, Memory Guard can immediately force-end the responsible process to release its memory.
 
 The same protection is available for other Mac apps you select. Recommended thresholds adapt to your Mac’s unified memory capacity, and you can set different limits for each app.
 
 ## How Codex protection works
 
-The first launch automatically adds a recognized, signed Codex installation. The recommended thresholds scale with your Mac's physical memory. A 64 GiB Mac uses the following defaults.
+The first launch automatically adds a recognized, signed Codex installation. Emergency force-end is the single intervention threshold: one third of total physical memory, rounded up for Macs with 32 GiB or less and rounded to the nearest whole GiB for larger Macs.
 
-| Trigger | Default action |
+| Mac memory | Recommended Emergency force-end |
 | --- | --- |
-| The Codex group reaches 32 GiB and shows sustained abnormal growth | Pause the verified process driving the increase. |
-| A paused process goes unhandled for two minutes | Force-end that process. |
-| The group reaches 40 GiB with abnormal growth and a verified culprit | Force-end the culprit immediately. |
+| 8 GiB | 3 GiB |
+| 16 GiB | 6 GiB |
+| 24 GiB | 8 GiB |
+| 32 GiB | 11 GiB |
+| 64 GiB | 21 GiB |
+| 128 GiB | 43 GiB |
 
-A large, stable process can stay above a threshold without triggering an intervention. Force-ending a process can lose its current task. You can change both limits in **Thresholds**, adjust timeout and emergency behavior in **Applications**, and enable resuming paused processes in **Settings**.
+At the threshold, confirmed abnormal growth and a verified culprit trigger immediate force-end. A large, stable process can stay above it without an intervention. Force-ending can lose the current task. Adjust the value in **Thresholds**, and choose monitoring, alerts or **Emergency force-end** in **Applications**.
 
 ## Make it fit your Mac
 
 - **Choose the apps.** Add an app to monitor it, receive alerts, or enable automatic protection for verified components. The guard checks the signing identity and process start time before sending a signal.
 - **See what grew.** Overview shows the app's last five minutes of memory use alongside system memory, pressure and swap. Enable the optional menu bar item to see the system memory percentage at a glance.
-- **Keep monitoring light.** Samples and pause records stay in memory. Ordinary monitoring writes no periodic sample files. The default sampling interval is two seconds and event history expires after three days.
+- **Trace each intervention.** Events shows the app, process and PID, action, reason, memory at intervention, threshold and outcome, including failed attempts.
+- **Keep monitoring light.** Samples stay in memory. Ordinary monitoring writes no periodic sample files. The default sampling interval is two seconds and event history expires after three days.
 - **Close the window and keep working.** The guard continues in the background. Choose **Quit Completely** in Settings or in the application menu to stop both background helpers. Login startup is opt-in.
 
 ## Privacy
@@ -39,9 +43,9 @@ Memory Guard reads process identity and memory counters. Your conversations, sou
 
 ## Download and install
 
-26.11.1 (6) · Apple Silicon · macOS 13+. The downloadable build is ad-hoc signed and not notarized, so the first launch may need your approval.
+26.12.1 (7) · Apple Silicon · macOS 13+. The downloadable build is ad-hoc signed and not notarized, so the first launch may need your approval.
 
-1. [Download Memory Guard](https://github.com/sd800/memory-guard/releases/download/v26.11.1/MemoryGuard-26.11.1-6.zip) (`.zip`, 5.46 MB).
+1. [Download Memory Guard](https://github.com/sd800/memory-guard/releases/download/v26.12.1/MemoryGuard-26.12.1-7.zip) (`.zip`, 5.48 MB).
 2. In Finder, open Downloads and double-click the ZIP to extract Memory Guard.app. If your browser already extracted it, use that app.
 3. Drag Memory Guard.app into Applications in Finder’s sidebar.
 4. Open Memory Guard from Applications. If macOS says the developer cannot be verified or Apple cannot check the app, close the alert with Done or OK, keeping the app in place. If it opens normally, skip to step 7.

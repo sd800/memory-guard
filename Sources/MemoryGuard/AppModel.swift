@@ -208,8 +208,9 @@ final class AppModel: NSObject, ObservableObject, UNUserNotificationCenterDelega
             "os": ProcessInfo.processInfo.operatingSystemVersionString,
             "systemMemoryBytes": snapshot.system.physical, "memoryUsedBytes": snapshot.system.used,
             "pressure": snapshot.system.pressure.rawValue, "recoveryReady": snapshot.recoveryReady,
-            "apps": snapshot.settings.apps.map { ["bundleID": $0.id, "mode": $0.mode.rawValue, "emergencyKill": $0.emergencyKill, "timeoutSeconds": $0.timeoutSeconds] as [String: Any] },
-            "events": snapshot.events.map { ["time": ISO8601DateFormatter().string(from: $0.date), "appID": $0.appID, "kind": $0.kind, "pid": $0.pid ?? 0] as [String: Any] }]
+            "apps": snapshot.settings.apps.map { ["bundleID": $0.id, "mode": $0.mode.rawValue, "emergencyBytes": ($0.customThresholds ?? Thresholds(memory: Double(ProcessInfo.processInfo.physicalMemory))).emergency] as [String: Any] },
+            "events": snapshot.events.map { ["time": ISO8601DateFormatter().string(from: $0.date), "appID": $0.appID, "kind": $0.kind, "pid": $0.pid ?? 0,
+                "action": $0.action ?? "", "reason": $0.reason ?? "", "result": $0.result ?? "", "failure": $0.failure ?? "", "thresholdBytes": $0.thresholdBytes ?? 0, "groupBytes": $0.groupBytes ?? 0] as [String: Any] }]
         do { try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: url, options: .atomic) }
         catch { self.error = error.localizedDescription }
     }
@@ -225,7 +226,7 @@ final class AppModel: NSObject, ObservableObject, UNUserNotificationCenterDelega
         if requestPermission { center.requestAuthorization(options: [.alert, .sound]) { _, _ in } }
     }
     private func deliverEvents() {
-        let wanted: Set<String> = ["warning", "critical", "frozen", "emergencyKilled", "timeoutKilled", "signalFailed", "recovered", "recoveryFailed"]
+        let wanted: Set<String> = ["warning", "critical", "emergency", "frozen", "emergencyKilled", "timeoutKilled", "signalFailed", "recovered", "recoveryFailed"]
         var changed = false
         for event in snapshot.events.reversed() where wanted.contains(event.kind) && !lastNotifications.contains(event.id) {
             lastNotifications.insert(event.id)

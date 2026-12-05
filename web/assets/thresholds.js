@@ -1,12 +1,12 @@
 // All values are illustrative recommendations calculated on this device.
 const capacity = document.getElementById('capacity');
-const pause = document.getElementById('pause');
 const emergency = document.getElementById('emergency');
 const scaleEnd = document.getElementById('scale-end');
 function showThresholds() {
   const gib = Number(capacity.value);
-  pause.textContent = String(gib * 0.5);
-  emergency.textContent = String(gib * 0.625);
+  const limit = gib <= 32 ? Math.ceil(gib / 3) : Math.round(gib / 3);
+  emergency.textContent = String(limit);
+  document.querySelector('.track').style.gridTemplateColumns = limit + 'fr ' + (gib - limit) + 'fr';
   scaleEnd.textContent = gib + ' GiB';
 }
 capacity.addEventListener('change', showThresholds);

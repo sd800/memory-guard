@@ -6,8 +6,8 @@
 <key>CFBundleName</key><string>Memory Guard</string>
 <key>CFBundleDisplayName</key><string>Memory Guard</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>26.11.1</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>26.12.1</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>CFBundleIconFile</key><string>MemoryGuardIcon</string>
 <key>CFBundleIconName</key><string>MemoryGuardIcon</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>

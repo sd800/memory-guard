@@ -18,6 +18,7 @@ public final class GuardEngine {
     private var heartbeatTime: Double?
     private var lastPrune = -Double.infinity
     private var eventStamp: Date?
+    private var eventRevision = UInt64.max
     private var safetyEvents: [GuardEvent] = []
     private var safetyStamp: Date?
     private var loadedSafetyHistory = false
@@ -50,7 +51,7 @@ public final class GuardEngine {
     private func emit(_ kind: String, app: String, process: ProcessReading? = nil, detail: String? = nil) {
         store.event(GuardEvent(appID: app, kind: kind, pid: process?.token.pid, bytes: process?.footprint,
                                detail: detail ?? process?.token.key), retention: settings.retentionDays)
-        if ["warning", "critical", "frozen", "emergencyKilled", "timeoutKilled", "signalFailed", "recoveryFailed"].contains(kind) { wakeInterface() }
+        if ["warning", "critical", "emergency", "frozen", "emergencyKilled", "timeoutKilled", "signalFailed", "recoveryFailed"].contains(kind) { wakeInterface() }
     }
     private func wakeInterface() {
         let path = IPC.appExecutable()
@@ -61,6 +62,17 @@ public final class GuardEngine {
             let config = NSWorkspace.OpenConfiguration(); config.activates = false; config.arguments = ["--background"]
             NSWorkspace.shared.openApplication(at: url, configuration: config)
         }
+    }
+    private func refreshEvents() {
+        let stamp = store.eventModificationDate
+        guard stamp != eventStamp || eventRevision != store.eventRevision else { return }
+        eventStamp = stamp; eventRevision = store.eventRevision
+        if let events = try? store.events() { snapshot.events = Array(events.suffix(1500).reversed()) }
+    }
+    private func interventionEvent(_ kind: String, app: String, token: ProcessToken, bytes: Double? = nil) -> GuardEvent {
+        var event = GuardEvent(appID: app, kind: kind, pid: token.pid, bytes: bytes, detail: token.key)
+        event.processName = URL(fileURLWithPath: token.path).lastPathComponent
+        return event
     }
     public func tick() {
         let now = Processes.now
@@ -80,11 +92,7 @@ public final class GuardEngine {
         catch { snapshot.error = "recoveryFailed" }
         snapshot.leases = (try? store.leases()) ?? []
         if now - lastPrune > 3600 { store.pruneEvents(retention: settings.retentionDays); lastPrune = now }
-        let stamp = store.eventModificationDate
-        if stamp != eventStamp {
-            eventStamp = stamp
-            snapshot.events = Array(((try? store.events()) ?? []).suffix(200).reversed())
-        }
+        refreshEvents()
         let currentSafetyStamp = (try? FileManager.default.attributesOfItem(atPath: store.url("interventions.json").path)[.modificationDate]) as? Date
         if currentSafetyStamp != safetyStamp || !loadedSafetyHistory { safetyStamp = currentSafetyStamp; safetyEvents = store.safetyHistory(); loadedSafetyHistory = true }
         for event in safetyEvents where ["recovered", "resumed", "terminated", "emergencyKilled", "timeoutKilled", "signalFailed"].contains(event.kind) {
@@ -120,7 +128,7 @@ public final class GuardEngine {
             let previous = detector.level
             let repeatedInterventions = safetyEvents.filter { $0.appID == policy.id && ["frozen", "emergencyKilled", "timeoutKilled"].contains($0.kind) && Date().timeIntervalSince($0.date) < 600 }.count >= 3
             let decision = detector.evaluate(bytes: bytes, time: now, thresholds: thresholds, pressure: pressure,
-                policy: policy, recoveryReady: recoveryReady, eligible: target != nil && result.failures == 0,
+                policy: policy, eligible: target != nil && result.failures == 0,
                 cooldown: repeatedInterventions || (target.map { cooldown[$0.id] != nil } ?? false))
             detectors[policy.id] = detector
             var state = AppSnapshot(id: policy.id); state.processes = readings; state.footprint = bytes
@@ -131,15 +139,14 @@ public final class GuardEngine {
             if !policy.identity.trusted { state.error = "monitorOnlyIdentity" }
             if repeatedInterventions { state.error = "interventionLoop" }
             if previous < state.level && policy.mode != .monitor && state.level >= .warning {
-                emit(state.level >= .critical ? "critical" : "warning", app: policy.id)
+                emit(state.level == .emergency ? "emergency" : state.level >= .critical ? "critical" : "warning", app: policy.id)
             }
             if let target, decision != .none {
                 do {
-                    if decision == .kill { try terminate(target, appID: policy.id, kind: "emergencyKilled") }
-                    else { try freeze(target, policy: policy, now: now) }
+                    try terminate(target, appID: policy.id, kind: "emergencyKilled", threshold: thresholds.emergency, groupBytes: bytes)
                 } catch {
                     cooldown[target.id] = now + 600; state.error = "signalFailed"
-                    emit("signalFailed", app: policy.id, process: target)
+                    wakeInterface()
                 }
             }
             appSnapshots.append(state)
@@ -148,6 +155,7 @@ public final class GuardEngine {
         let enabledIDs = Set(settings.apps.filter(\.enabled).map(\.id))
         detectors = detectors.filter { enabledIDs.contains($0.key) }; membership = membership.filter { enabledIDs.contains($0.key) }
         snapshot.apps = appSnapshots
+        refreshEvents()
     }
     private func validateTarget(_ process: ProcessReading, policy: AppPolicy) throws -> String {
         guard policy.enabled, policy.mode == .protect, policy.identity.trusted, process.verified,
@@ -156,23 +164,29 @@ public final class GuardEngine {
         return hash
     }
     func freeze(_ process: ProcessReading, policy: AppPolicy, now: Double) throws {
-        let hash = try validateTarget(process, policy: policy)
-        guard IPC.heartbeatHealthy("recovery-heartbeat.json", store: store) else { throw GuardError.failure("recoveryUnavailable") }
-        try store.leaseTransaction { leases in
-            guard !leases.contains(where: { $0.process == process.token }), Processes.info(process.token.pid)?.2 != 4 else { return }
-            var lease = FreezeLease(appID: policy.id, process: process.token, signingHash: hash, owner: owner, now: now, timeout: policy.timeoutSeconds)
-            leases.append(lease); try store.saveLeases(leases)
-            do { try SignalControl.send(SIGSTOP, to: process.token, hash: hash) }
-            catch { leases.removeAll { $0.id == lease.id }; try store.saveLeases(leases); throw error }
-            lease.phase = .frozen; leases[leases.count - 1] = lease; try store.saveLeases(leases)
+        let event = interventionEvent("frozen", app: policy.id, token: process.token, bytes: process.footprint)
+        try store.intervention(event, action: "pause", reason: "legacyPause", retention: settings.retentionDays) {
+            let hash = try validateTarget(process, policy: policy)
+            guard IPC.heartbeatHealthy("recovery-heartbeat.json", store: store) else { throw GuardError.failure("recoveryUnavailable") }
+            try store.leaseTransaction { leases in
+                guard !leases.contains(where: { $0.process == process.token }), Processes.info(process.token.pid)?.2 != 4 else { throw GuardError.failure("alreadyPaused") }
+                var lease = FreezeLease(appID: policy.id, process: process.token, signingHash: hash, owner: owner, now: now, timeout: policy.timeoutSeconds)
+                leases.append(lease); try store.saveLeases(leases)
+                do { try SignalControl.send(SIGSTOP, to: process.token, hash: hash) }
+                catch { leases.removeAll { $0.id == lease.id }; try store.saveLeases(leases); throw error }
+                lease.phase = .frozen; leases[leases.count - 1] = lease; try store.saveLeases(leases)
+            }
         }
-        emit("frozen", app: policy.id, process: process)
     }
-    func terminate(_ process: ProcessReading, appID: String, kind: String) throws {
-        guard let policy = settings.apps.first(where: { $0.id == appID }) else { throw GuardError.failure("invalidApp") }
-        let hash = try validateTarget(process, policy: policy)
-        try SignalControl.send(SIGKILL, to: process.token, hash: hash)
-        cooldown[process.id] = Processes.now + 600; emit(kind, app: appID, process: process)
+    func terminate(_ process: ProcessReading, appID: String, kind: String, threshold: Double? = nil, groupBytes: Double? = nil) throws {
+        var event = interventionEvent(kind, app: appID, token: process.token, bytes: process.footprint)
+        event.thresholdBytes = threshold; event.groupBytes = groupBytes
+        try store.intervention(event, action: "forceEnd", reason: "emergencyThreshold", retention: settings.retentionDays) {
+            guard let policy = settings.apps.first(where: { $0.id == appID }) else { throw GuardError.failure("invalidApp") }
+            let hash = try validateTarget(process, policy: policy)
+            try SignalControl.send(SIGKILL, to: process.token, hash: hash)
+        }
+        cooldown[process.id] = Processes.now + 600; wakeInterface()
     }
     func maintainLeases(now: Double, interrupted: Bool = false) throws {
         try store.leaseTransaction { leases in
@@ -195,14 +209,20 @@ public final class GuardEngine {
                     if !settings.allowResume {
                         lease.deadline = nil; lease.timeoutCancelled = true; updated.append(lease); continue
                     }
-                    try SignalControl.send(SIGCONT, to: lease.process, hash: lease.signingHash)
+                    let event = interventionEvent("resumed", app: lease.appID, token: lease.process)
+                    try store.intervention(event, action: "resume", reason: "guardInterruption", retention: settings.retentionDays) {
+                        try SignalControl.send(SIGCONT, to: lease.process, hash: lease.signingHash)
+                    }
                     cooldown[lease.process.key] = now + 600
-                    store.event(GuardEvent(appID: lease.appID, kind: "resumed", pid: lease.process.pid, detail: lease.process.key)); continue
+                    continue
                 }
                 if SafetyRules.timeoutDue(lease: lease, now: now, policy: policy, guardEnabled: settings.guardEnabled) {
-                    try SignalControl.send(SIGKILL, to: lease.process, hash: lease.signingHash)
+                    let event = interventionEvent("timeoutKilled", app: lease.appID, token: lease.process)
+                    try store.intervention(event, action: "forceEnd", reason: "legacyTimeout", retention: settings.retentionDays) {
+                        try SignalControl.send(SIGKILL, to: lease.process, hash: lease.signingHash)
+                    }
                     cooldown[lease.process.key] = now + 600
-                    store.event(GuardEvent(appID: lease.appID, kind: "timeoutKilled", pid: lease.process.pid, detail: lease.process.key)); wakeInterface(); continue
+                    wakeInterface(); continue
                 }
                 if lease.expires < now + 20 { lease.expires = now + 30 }
                 updated.append(lease)
@@ -215,19 +235,23 @@ public final class GuardEngine {
         try store.leaseTransaction { leases in
             guard let index = leases.firstIndex(where: { $0.id == id }) else { throw GuardError.failure("expiredAction") }
             let lease = leases[index]
-            if action != "terminate" && !settings.allowResume { throw GuardError.failure("resumeDisabled") }
-            if action == "hold" { leases[index].timeoutCancelled = true; leases[index].deadline = nil }
-            else {
-                if action == "resume" { try SignalControl.send(SIGCONT, to: lease.process, hash: lease.signingHash) }
-                else if action == "terminate" { try SignalControl.send(SIGKILL, to: lease.process, hash: lease.signingHash) }
-                else if action == "quit" {
-                    try SignalControl.send(SIGTERM, to: lease.process, hash: lease.signingHash)
-                    if Processes.same(lease.process) { try SignalControl.send(SIGCONT, to: lease.process, hash: lease.signingHash) }
-                } else { throw GuardError.failure("invalidRequest") }
-                leases.remove(at: index); cooldown[lease.process.key] = Processes.now + 600
+            let kind = action == "resume" ? "resumed" : action == "terminate" ? "terminated" : action
+            let event = interventionEvent(kind, app: lease.appID, token: lease.process)
+            let operation = action == "terminate" ? "forceEnd" : action == "quit" ? "normalExit" : action == "hold" ? "cancelTimeout" : action
+            try store.intervention(event, action: operation, reason: "userRequest", retention: settings.retentionDays) {
+                if action != "terminate" && !settings.allowResume { throw GuardError.failure("resumeDisabled") }
+                if action == "hold" { leases[index].timeoutCancelled = true; leases[index].deadline = nil }
+                else {
+                    if action == "resume" { try SignalControl.send(SIGCONT, to: lease.process, hash: lease.signingHash) }
+                    else if action == "terminate" { try SignalControl.send(SIGKILL, to: lease.process, hash: lease.signingHash) }
+                    else if action == "quit" {
+                        try SignalControl.send(SIGTERM, to: lease.process, hash: lease.signingHash)
+                        if Processes.same(lease.process) { try SignalControl.send(SIGCONT, to: lease.process, hash: lease.signingHash) }
+                    } else { throw GuardError.failure("invalidRequest") }
+                    leases.remove(at: index); cooldown[lease.process.key] = Processes.now + 600
+                }
+                try store.saveLeases(leases)
             }
-            try store.saveLeases(leases)
-            store.event(GuardEvent(appID: lease.appID, kind: action == "resume" ? "resumed" : action == "terminate" ? "terminated" : action, pid: lease.process.pid, detail: lease.process.key))
         }
     }
     public func handle(_ request: WireRequest) -> WireReply {
@@ -275,14 +299,16 @@ public final class GuardEngine {
             default: throw GuardError.failure("invalidRequest")
             }
             snapshot.settings = settings; snapshot.leases = (try? store.leases()) ?? []
+            refreshEvents()
             return WireReply(snapshot: snapshot)
-        } catch { return WireReply(error: (error as? GuardError)?.errorDescription ?? "operationFailed") }
+        } catch { refreshEvents(); return WireReply(error: (error as? GuardError)?.errorDescription ?? "operationFailed") }
     }
 }
 
 public final class RecoveryEngine {
     private let store: Store
     private let owner: ProcessToken
+    private var retryAfter: [String: Double] = [:]
     public init(store: Store, supervise: Bool = true) throws {
         self.store = store
         guard let owner = Processes.info(getpid())?.0 else { throw GuardError.failure("initializationFailed") }; self.owner = owner
@@ -293,6 +319,7 @@ public final class RecoveryEngine {
         do {
             try store.leaseTransaction { leases in
                 var remaining: [FreezeLease] = []
+                let liveIDs = Set(leases.map(\.id)); retryAfter = retryAfter.filter { liveIDs.contains($0.key) && $0.value > now }
                 let allowResume = !leases.isEmpty && (try? store.read("settings.json", as: Settings.self).allowResume) == true
                 for var lease in leases {
                     guard Processes.same(lease.process) else { continue }
@@ -306,13 +333,17 @@ public final class RecoveryEngine {
                             }
                             continue
                         }
+                        if retryAfter[lease.id] != nil { remaining.append(lease); continue }
                         do {
-                            try SignalControl.send(SIGCONT, to: lease.process, hash: lease.signingHash)
-                            store.event(GuardEvent(appID: lease.appID, kind: "recovered", pid: lease.process.pid, detail: lease.process.key))
+                            var event = GuardEvent(appID: lease.appID, kind: "recovered", pid: lease.process.pid, detail: lease.process.key)
+                            event.processName = URL(fileURLWithPath: lease.process.path).lastPathComponent
+                            try store.intervention(event, action: "resume", reason: "guardInterruption") {
+                                try SignalControl.send(SIGCONT, to: lease.process, hash: lease.signingHash)
+                            }
                         } catch {
                             remaining.append(lease)
-                            // Preserve failed leases so they remain visible and can be retried.
-                            if Int(now) % 30 < 2 { store.event(GuardEvent(appID: lease.appID, kind: "recoveryFailed", pid: lease.process.pid)) }
+                            // Bound retries as well as writes; every actual attempt has its own record.
+                            retryAfter[lease.id] = now + 30
                         }
                     } else { remaining.append(lease) }
                 }

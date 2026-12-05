@@ -3,8 +3,8 @@ import Foundation
 public let GiB = 1_073_741_824.0
 public let MiB = 1_048_576.0
 public enum BuildInfo {
-    public static let version = "26.11.1"
-    public static let build = "6"
+    public static let version = "26.12.1"
+    public static let build = "7"
     public static let appID = "local.memoryguard.app"
 }
 public enum Mode: String, Codable, CaseIterable { case monitor, alert, protect }
@@ -15,14 +15,19 @@ public enum Level: Int, Codable, Comparable {
 }
 public enum Pressure: String, Codable { case normal, warning, critical, unknown }
 public struct Thresholds: Codable, Equatable {
-    public var warning: Double, high: Double, critical: Double, emergency: Double
+    public var emergency: Double
+    // Earlier levels are observation states, not additional intervention thresholds.
+    public var warning: Double { emergency * 0.5 }
+    public var high: Double { emergency * 0.75 }
+    public var critical: Double { emergency * 0.9 }
     public init(memory: Double) {
-        warning = memory * 0.25; high = memory * 0.375
-        critical = memory * 0.5; emergency = memory * 0.625
+        let total = memory / GiB
+        emergency = (total / 3).rounded(total <= 32 ? .up : .toNearestOrAwayFromZero) * GiB
     }
+    public init(emergency: Double) { self.emergency = emergency }
+    // Decoding only emergency also migrates the former four-value representation.
     public var valid: Bool {
-        [warning, high, critical, emergency].allSatisfy { $0.isFinite && $0 >= 256 * MiB } &&
-        warning < high && high < critical && critical < emergency
+        emergency.isFinite && emergency >= 512 * MiB
     }
     public func level(_ bytes: Double) -> Level {
         if bytes >= emergency { return .emergency }; if bytes >= critical { return .critical }
@@ -44,12 +49,31 @@ public struct AppPolicy: Codable, Identifiable, Equatable {
     public var identity: AppIdentity
     public var enabled = true
     public var mode: Mode = .alert
-    public var emergencyKill = false
+    // Retained only for handling pauses created by older releases.
     public var timeoutSeconds = 0
     public var customThresholds: Thresholds?
     public init(identity: AppIdentity, codexPreset: Bool = false) {
         self.identity = identity
-        if codexPreset && identity.trusted { mode = .protect; emergencyKill = true; timeoutSeconds = 120 }
+        if codexPreset && identity.trusted { mode = .protect }
+    }
+    private enum CodingKeys: String, CodingKey { case identity, enabled, mode, emergencyKill, timeoutSeconds, customThresholds }
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        identity = try values.decode(AppIdentity.self, forKey: .identity)
+        enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        mode = try values.decodeIfPresent(Mode.self, forKey: .mode) ?? .alert
+        // A saved opt-out from ending processes must not become permission to kill.
+        if mode == .protect, try values.decodeIfPresent(Bool.self, forKey: .emergencyKill) == false { mode = .alert }
+        timeoutSeconds = try values.decodeIfPresent(Int.self, forKey: .timeoutSeconds) ?? 0
+        customThresholds = try values.decodeIfPresent(Thresholds.self, forKey: .customThresholds)
+    }
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(identity, forKey: .identity)
+        try values.encode(enabled, forKey: .enabled)
+        try values.encode(mode, forKey: .mode)
+        try values.encode(timeoutSeconds, forKey: .timeoutSeconds)
+        try values.encodeIfPresent(customThresholds, forKey: .customThresholds)
     }
 }
 public struct Settings: Codable, Equatable {
@@ -79,7 +103,7 @@ public struct Settings: Codable, Equatable {
     public var valid: Bool {
         apps.count <= 32 && Set(apps.map(\.id)).count == apps.count && (1...90).contains(retentionDays) && [1, 2, 5].contains(samplingSeconds) &&
         apps.allSatisfy { [0, 120, 300].contains($0.timeoutSeconds) && ($0.customThresholds?.valid ?? true) &&
-            ($0.identity.trusted || ($0.mode != .protect && !$0.emergencyKill)) }
+            ($0.identity.trusted || $0.mode != .protect) }
     }
 }
 public struct ProcessToken: Codable, Hashable {
@@ -132,6 +156,13 @@ public struct GuardEvent: Codable, Identifiable {
     public var pid: Int32?
     public var bytes: Double?
     public var detail: String?
+    public var action: String?
+    public var reason: String?
+    public var result: String?
+    public var failure: String?
+    public var processName: String?
+    public var thresholdBytes: Double?
+    public var groupBytes: Double?
     public init(appID: String, kind: String, pid: Int32? = nil, bytes: Double? = nil, detail: String? = nil) {
         self.appID = appID; self.kind = kind; self.pid = pid; self.bytes = bytes; self.detail = detail
     }

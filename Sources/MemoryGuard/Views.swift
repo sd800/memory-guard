@@ -136,8 +136,7 @@ struct OverviewView: View {
                     HStack {
                         Text(policy.customThresholds == nil ? L("Recommended", "推荐值") : L("Custom", "自定义"))
                             .foregroundStyle(.secondary)
-                        Text(L("Pause", "暂停") + "  " + memory(t.critical))
-                        Text("Emergency  " + memory(t.emergency))
+                        Text(L("Emergency force-end", "Emergency 强制结束") + "  " + memory(t.emergency))
                         Spacer()
                         Button(L("Edit…", "编辑…")) { model.thresholdAppID = policy.id; model.page = .thresholds }
                     }.font(.caption).padding(.top, 14)
@@ -145,7 +144,7 @@ struct OverviewView: View {
                 if let error = state?.error { Text(Texts.message(error)).font(.caption).foregroundStyle(.orange).padding(.top, 10) }
             }
         }
-        if model.online && !model.snapshot.recoveryReady && model.snapshot.settings.apps.contains(where: { $0.mode == .protect }) {
+        if model.online && !model.snapshot.recoveryReady && !model.snapshot.leases.isEmpty {
             Label(Texts.message("recoveryUnavailable"), systemImage: "exclamationmark.shield").font(.caption).foregroundStyle(.orange)
         }
     }
@@ -275,13 +274,7 @@ struct PolicyEditor: View {
                     ForEach(Mode.allCases, id: \.self) { mode in Text(Texts.mode(mode)).tag(mode) }
                 }.disabled(!policy.identity.trusted)
                 if policy.mode == .protect {
-                    Picker(L("No response", "未响应时"), selection: $policy.timeoutSeconds) {
-                        Text(L("Keep paused", "保持暂停")).tag(0)
-                        Text(L("End after 2 minutes", "2 分钟后结束")).tag(120)
-                        Text(L("End after 5 minutes", "5 分钟后结束")).tag(300)
-                    }
-                    Toggle(L("End immediately at Emergency", "Emergency 时立即结束"), isOn: $policy.emergencyKill)
-                    Text(L("Automatic ending may lose the current task, even when notifications are silenced.", "自动结束可能丢失当前任务，通知静音时仍会执行。"))
+                    Text(L("Confirmed abnormal growth at the Emergency threshold ends the responsible process immediately and may lose its current task.", "达到 Emergency 阈值且确认异常增长时，立即强制结束对应进程，可能丢失当前任务。"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if !policy.identity.trusted { Text(Texts.message("monitorOnlyIdentity")).foregroundStyle(.orange).font(.caption) }
@@ -316,7 +309,7 @@ struct ThresholdsView: View {
             Card {
                 Text(L("Recommended for this Mac", "这台 Mac 的推荐值")).font(.headline)
                 let t = Thresholds(memory: Double(ProcessInfo.processInfo.physicalMemory))
-                Text(L("Automatic pause", "自动暂停") + "  " + memory(t.critical) + "    ·    Emergency  " + memory(t.emergency)).padding(.vertical, 12)
+                Text(L("Emergency force-end", "Emergency 强制结束") + "  " + memory(t.emergency)).padding(.vertical, 12)
                 Button(L("Add application…", "添加应用…")) { model.chooseApp() }
             }
         }
@@ -325,7 +318,6 @@ struct ThresholdsView: View {
 struct ThresholdCard: View {
     @ObservedObject var model: AppModel
     let policy: AppPolicy
-    @State private var critical = ""
     @State private var emergency = ""
     private let recommended = Thresholds(memory: Double(ProcessInfo.processInfo.physicalMemory))
     var body: some View {
@@ -336,15 +328,14 @@ struct ThresholdCard: View {
                     Text(memory(Double(ProcessInfo.processInfo.physicalMemory)) + " RAM").foregroundStyle(.secondary)
                 }
                 Divider()
-                threshold(L("Automatic pause", "自动暂停"), value: $critical)
                 threshold(L("Emergency force-end", "Emergency 强制结束"), value: $emergency)
                 HStack {
-                    Text(L("Recommended", "推荐值") + ": " + memory(recommended.critical) + " / " + memory(recommended.emergency)).font(.caption).foregroundStyle(.secondary)
+                    Text(L("Recommended", "推荐值") + ": " + memory(recommended.emergency)).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button(L("Use recommended", "使用推荐值")) { load(recommended) }.controlSize(.small)
                 }
                 if thresholds == nil {
-                    Text(L("Enter positive thresholds below physical memory. Emergency must be higher than pause.", "请输入小于本机内存的有效阈值；强制结束值必须高于暂停值。"))
+                    Text(L("Enter a threshold of at least 0.5 GiB and below this Mac’s physical memory.", "请输入至少 0.5 GiB、且小于本机总内存的有效阈值。"))
                         .font(.caption).foregroundStyle(.orange)
                 }
                 HStack { Spacer()
@@ -358,15 +349,11 @@ struct ThresholdCard: View {
         .onChange(of: policy.customThresholds) { value in load(value ?? recommended) }
     }
     private func load(_ t: Thresholds) {
-        critical = String(format: "%.6g", t.critical / GiB); emergency = String(format: "%.6g", t.emergency / GiB)
+        emergency = String(format: "%.6g", t.emergency / GiB)
     }
     private var thresholds: Thresholds? {
-        guard let pause = Double(critical.replacingOccurrences(of: ",", with: ".")),
-              let end = Double(emergency.replacingOccurrences(of: ",", with: ".")) else { return nil }
-        if pause * GiB == recommended.critical && end * GiB == recommended.emergency { return recommended }
-        var t = policy.customThresholds ?? recommended
-        t.critical = pause * GiB; t.emergency = end * GiB
-        if t.high >= t.critical { t.warning = t.critical * 0.5; t.high = t.critical * 0.75 }
+        guard let end = Double(emergency.replacingOccurrences(of: ",", with: ".")) else { return nil }
+        let t = Thresholds(emergency: end * GiB)
         return t.valid && end * GiB < Double(ProcessInfo.processInfo.physicalMemory) ? t : nil
     }
     private func threshold(_ title: String, value: Binding<String>) -> some View {
@@ -380,7 +367,9 @@ struct SettingsView: View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
                 settingToggle(L("Protection", "保护"), isOn: Binding(get: { model.snapshot.settings.guardEnabled }, set: { value in model.update { $0.guardEnabled = value } }))
-                settingToggle(L("Allow resuming paused processes", "允许恢复已暂停的进程"), isOn: Binding(get: { model.snapshot.settings.allowResume }, set: { value in model.update { $0.allowResume = value } }))
+                if !model.snapshot.leases.isEmpty {
+                    settingToggle(L("Allow resuming paused processes", "允许恢复已暂停的进程"), isOn: Binding(get: { model.snapshot.settings.allowResume }, set: { value in model.update { $0.allowResume = value } }))
+                }
                 Divider()
                 settingToggle(L("Start at login", "登录时启动"), isOn: Binding(get: { model.snapshot.settings.startAtLogin }, set: model.setLogin))
                 settingToggle(L("Show in menu bar", "在菜单栏显示"), isOn: Binding(get: { model.snapshot.settings.showInMenuBar }, set: { value in model.update { $0.showInMenuBar = value } }))
@@ -455,10 +444,19 @@ struct EventsView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(model.snapshot.events) { event in
                         HStack(alignment: .top, spacing: 14) {
-                            Image(systemName: event.kind.contains("Killed") ? "xmark.circle" : event.kind == "frozen" ? "pause.circle" : "circle.dotted").foregroundStyle(Theme.purple).frame(width: 18)
+                            Image(systemName: event.result == "failed" ? "exclamationmark.circle" : event.action == "forceEnd" || event.kind.contains("Killed") ? "xmark.circle" : event.kind == "frozen" ? "pause.circle" : "circle.dotted").foregroundStyle(Theme.purple).frame(width: 18)
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(Texts.message(event.kind)).font(.callout)
+                                Text(Texts.eventTitle(event)).font(.callout)
                                 Text(model.snapshot.settings.apps.first(where: { $0.id == event.appID })?.displayName ?? event.appID).font(.caption).foregroundStyle(.secondary)
+                                if let pid = event.pid {
+                                    Text((event.processName.map { $0 + " · " } ?? "") + "PID \(pid)" + (event.bytes.map { " · " + memory($0) } ?? ""))
+                                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                                }
+                                if let reason = event.reason { Text(Texts.eventReason(reason)).font(.caption).foregroundStyle(.secondary) }
+                                if let group = event.groupBytes, let threshold = event.thresholdBytes {
+                                    Text(L("App memory", "应用内存") + " " + memory(group) + " · Emergency " + memory(threshold)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                if let failure = event.failure { Text(Texts.message(failure)).font(.caption).foregroundStyle(.orange) }
                             }
                             Spacer()
                             Text(event.date, format: .dateTime.month().day().hour().minute().second()).font(.caption).foregroundStyle(.tertiary)

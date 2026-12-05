@@ -4,6 +4,8 @@ import Darwin
 
 public final class Store {
     private static let safetyKinds: Set<String> = ["frozen", "resumed", "recovered", "terminated", "emergencyKilled", "timeoutKilled", "signalFailed"]
+    public private(set) var eventRevision: UInt64 = 0
+    private var pendingEvents: [GuardEvent] = []
     public let root: URL
     private let temporaryNamespace: Bool
     public init(root: URL? = nil) throws {
@@ -107,7 +109,14 @@ public final class Store {
         guard exists(eventFile) else { return exists("events.json") ? try read("events.json", as: [GuardEvent].self) : [] }
         return try eventData().split(separator: 10).compactMap { try? JSONDecoder().decode(GuardEvent.self, from: Data($0)) }
     }
-    public func events() throws -> [GuardEvent] { try locked("events.lock") { try eventsUnlocked() } }
+    private func latest(_ events: [GuardEvent]) -> [GuardEvent] {
+        var seen = Set<String>()
+        return events.reversed().filter { seen.insert($0.id).inserted }.reversed()
+    }
+    public func events() throws -> [GuardEvent] {
+        do { return try locked("events.lock") { latest(try eventsUnlocked() + pendingEvents) } }
+        catch { if !pendingEvents.isEmpty { return latest(pendingEvents) }; throw error }
+    }
     private func compact(_ events: [GuardEvent]) throws {
         if exists("events.json"), !exists("interventions.json") {
             let history = safetyHistory()
@@ -132,24 +141,52 @@ public final class Store {
         }
     }
     public func event(_ event: GuardEvent, retention: Int = 3) {
-        try? locked("events.lock") {
-            if Self.safetyKinds.contains(event.kind) {
-                try locked("interventions.lock") {
-                    var journal = safetyHistory()
-                    journal.append(event)
-                    try write(Array(journal.suffix(256)), to: "interventions.json")
-                }
+        eventRevision &+= 1
+        do {
+            try locked("events.lock") {
+                for pending in pendingEvents { try record(pending, retention: retention) }
+                try record(event, retention: retention)
             }
-            let legacy = exists("events.json")
-            let data = exists(eventFile) ? try eventData() : Data()
-            let partial = !data.isEmpty && data.last != 10
-            // Reserve space in batches; the 1,501st event does not trigger a full rewrite of each successor.
-            if legacy || partial || data.reduce(0, { $0 + ($1 == 10 ? 1 : 0) }) >= 1500 {
-                let cutoff = Date().addingTimeInterval(-Double(retention) * 86400)
-                let kept = try eventsUnlocked().filter { $0.date >= cutoff }
-                try compact(Array(kept.suffix(legacy ? 1499 : 1250)) + [event])
-            } else { try append(event) }
+            pendingEvents.removeAll(keepingCapacity: true)
+        } catch {
+            // An unavailable disk must not prevent Emergency protection or hide the attempt.
+            // Retry on the next event; retain a bounded in-memory fallback meanwhile.
+            let cutoff = Date().addingTimeInterval(-Double(retention) * 86400)
+            pendingEvents = Array(latest(pendingEvents + [event]).filter { $0.date >= cutoff }.suffix(128))
         }
+    }
+    private func record(_ event: GuardEvent, retention: Int) throws {
+        let legacy = exists("events.json")
+        let data = exists(eventFile) ? try eventData() : Data()
+        let partial = !data.isEmpty && data.last != 10
+        // Reserve space in batches; the 1,501st event does not trigger a full rewrite of each successor.
+        if legacy || partial || data.reduce(0, { $0 + ($1 == 10 ? 1 : 0) }) >= 1500 {
+            let cutoff = Date().addingTimeInterval(-Double(retention) * 86400)
+            let kept = latest(try eventsUnlocked()).filter { $0.date >= cutoff }
+            try compact(Array(kept.suffix(legacy ? 1499 : 1250)) + [event])
+        } else { try append(event) }
+        if Self.safetyKinds.contains(event.kind) {
+            try locked("interventions.lock") {
+                let journal = latest(safetyHistory() + [event])
+                try write(Array(journal.suffix(256)), to: "interventions.json")
+            }
+        }
+    }
+    public func intervention(_ event: GuardEvent, action: String, reason: String, retention: Int = 3, perform: () throws -> Void) throws {
+        var record = event
+        record.action = action; record.reason = reason; record.result = "started"
+        record.kind = "interventionStarted"
+        self.event(record, retention: retention)
+        do {
+            try perform()
+            record.kind = event.kind; record.result = "succeeded"
+        } catch {
+            record.kind = "signalFailed"; record.result = "failed"
+            record.failure = (error as? GuardError)?.errorDescription ?? "operationFailed"
+            record.date = Date(); self.event(record, retention: retention)
+            throw error
+        }
+        record.date = Date(); self.event(record, retention: retention)
     }
     public func safetyHistory() -> [GuardEvent] {
         // Older installations only had events.json. New installations record safety actions separately.
@@ -166,11 +203,12 @@ public final class Store {
             }
             for name in [eventFile, "events.json"] where exists(name) { try FileManager.default.removeItem(at: url(name)) }
         }
+        pendingEvents.removeAll(keepingCapacity: true); eventRevision &+= 1
     }
     public func pruneEvents(retention: Int) {
         try? locked("events.lock") {
             guard exists(eventFile) || exists("events.json") else { return }
-            let events = try eventsUnlocked()
+            let events = latest(try eventsUnlocked())
             let cutoff = Date().addingTimeInterval(-Double(retention) * 86400)
             let kept = Array(events.filter { $0.date >= cutoff }.suffix(1500))
             if kept.count != events.count || exists("events.json") {

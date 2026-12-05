@@ -77,8 +77,8 @@
 				GENERATE_INFOPLIST_FILE = "NO";
 				ENABLE_USER_SCRIPT_SANDBOXING = "NO";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				CURRENT_PROJECT_VERSION = "6";
-				MARKETING_VERSION = "26.11.1";
+				CURRENT_PROJECT_VERSION = "7";
+				MARKETING_VERSION = "26.12.1";
 				COMBINE_HIDPI_IMAGES = "YES";
 			};
 		};
@@ -100,8 +100,8 @@
 				GENERATE_INFOPLIST_FILE = "NO";
 				ENABLE_USER_SCRIPT_SANDBOXING = "NO";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				CURRENT_PROJECT_VERSION = "6";
-				MARKETING_VERSION = "26.11.1";
+				CURRENT_PROJECT_VERSION = "7";
+				MARKETING_VERSION = "26.12.1";
 				COMBINE_HIDPI_IMAGES = "YES";
 			};
 		};
@@ -185,8 +185,8 @@
 				GENERATE_INFOPLIST_FILE = "NO";
 				ENABLE_USER_SCRIPT_SANDBOXING = "NO";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				CURRENT_PROJECT_VERSION = "6";
-				MARKETING_VERSION = "26.11.1";
+				CURRENT_PROJECT_VERSION = "7";
+				MARKETING_VERSION = "26.12.1";
 				COMBINE_HIDPI_IMAGES = "YES";
 			};
 		};
@@ -208,8 +208,8 @@
 				GENERATE_INFOPLIST_FILE = "NO";
 				ENABLE_USER_SCRIPT_SANDBOXING = "NO";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				CURRENT_PROJECT_VERSION = "6";
-				MARKETING_VERSION = "26.11.1";
+				CURRENT_PROJECT_VERSION = "7";
+				MARKETING_VERSION = "26.12.1";
 				COMBINE_HIDPI_IMAGES = "YES";
 			};
 		};
@@ -323,8 +323,8 @@
 				GENERATE_INFOPLIST_FILE = "NO";
 				ENABLE_USER_SCRIPT_SANDBOXING = "NO";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				CURRENT_PROJECT_VERSION = "6";
-				MARKETING_VERSION = "26.11.1";
+				CURRENT_PROJECT_VERSION = "7";
+				MARKETING_VERSION = "26.12.1";
 				COMBINE_HIDPI_IMAGES = "YES";
 				INFOPLIST_FILE = "Config/Info.plist";
 				EXECUTABLE_NAME = "MemoryGuard";
@@ -350,8 +350,8 @@
 				GENERATE_INFOPLIST_FILE = "NO";
 				ENABLE_USER_SCRIPT_SANDBOXING = "NO";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
-				CURRENT_PROJECT_VERSION = "6";
-				MARKETING_VERSION = "26.11.1";
+				CURRENT_PROJECT_VERSION = "7";
+				MARKETING_VERSION = "26.12.1";
 				COMBINE_HIDPI_IMAGES = "YES";
 				INFOPLIST_FILE = "Config/Info.plist";
 				EXECUTABLE_NAME = "MemoryGuard";

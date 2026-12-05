@@ -62,7 +62,7 @@ final class ProcessIntegrationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }; let store = try Store(root: dir)
         let me = try XCTUnwrap(Processes.info(getpid())?.0)
         try store.heartbeat(Heartbeat(token: me, uptime: Processes.now), to: "recovery-heartbeat.json")
-        var p = DetectionTests().policy(); p.identity.teamID = Signing.live(token.pid)?.team
+        var p = DetectionTests().policy(); p.timeoutSeconds = 120; p.identity.teamID = Signing.live(token.pid)?.team
         var settings = Settings(); settings.apps = [p]; try store.write(settings, to: "settings.json")
         let engine = try GuardEngine(store: store, queue: DispatchQueue(label: "test.engine"))
         let reading = ProcessReading(token: token, footprint: 32 * MiB, verified: true, stopped: false, signingHash: hash)
@@ -79,7 +79,7 @@ final class ProcessIntegrationTests: XCTestCase {
         let (task, token, hash) = try fixture(); defer { finish(task, token, hash) }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }; let store = try Store(root: dir)
-        var p = DetectionTests().policy(); p.identity.teamID = Signing.live(token.pid)?.team
+        var p = DetectionTests().policy(); p.timeoutSeconds = 120; p.identity.teamID = Signing.live(token.pid)?.team
         var settings = Settings(); settings.apps = [p]; try store.write(settings, to: "settings.json")
         let engine = try GuardEngine(store: store, queue: DispatchQueue(label: "test.engine"))
         let reading = ProcessReading(token: token, footprint: 32 * MiB, verified: true, stopped: false, signingHash: hash)
@@ -91,7 +91,7 @@ final class ProcessIntegrationTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }; let store = try Store(root: dir)
         let owner = try XCTUnwrap(Processes.info(getpid())?.0)
-        var p = DetectionTests().policy(); p.identity.teamID = Signing.live(token.pid)?.team
+        var p = DetectionTests().policy(); p.timeoutSeconds = 120; p.identity.teamID = Signing.live(token.pid)?.team
         var settings = Settings(); settings.apps = [p]; try store.write(settings, to: "settings.json")
         let agent = try GuardEngine(store: store, queue: DispatchQueue(label: "test.resumePolicy"))
         let recovery = try RecoveryEngine(store: store)

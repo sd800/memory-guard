@@ -28,15 +28,15 @@ Open `MemoryGuard.xcodeproj`, select the shared `MemoryGuard` scheme and build/r
 
 ## First launch
 
-- An installed, correctly signed Codex is added automatically on first launch. Its default policy pauses confirmed abnormal growth, ends an unhandled paused process after 120 seconds and immediately ends a confirmed emergency culprit.
+- An installed, correctly signed Codex is added automatically on first launch. Its default policy immediately force-ends a verified culprit when abnormal growth reaches the single Emergency threshold. The recommendation is one third of physical RAM: ceiling for capacities up to 32 GiB, nearest integer for larger Macs.
 - Other applications are added explicitly. Unverified applications can only be monitored.
 - macOS may ask for notification permission. Ordinary same-user process control does not ask for an administrator password; a rejected operation is reported without elevation.
 - Closing the window or choosing **Quit Interface** leaves the two current-session launchd jobs running. They are not installed in `~/Library/LaunchAgents`.
 - **Start at login** registers the main app with `SMAppService`; the app then bootstraps the two session jobs. It is off by default. macOS background/login approval may be required when enabling it.
 - When resuming is off, **Pause protection** requires ending any paused processes first. Turning off login startup does not stop protection in the current session.
 
-- **Thresholds** (⌘4) edits each app's automatic pause and emergency force-end values. The overview shows the RAM-based recommendations on first use; **Use recommended**, then **Save**, returns to adaptive values.
-- **Settings** (⌘,) includes 1/2/5-second sampling, language, event retention, and independent menu-bar visibility/percentage controls. The menu item defaults off, and enabling it shows the percentage by default. Previously saved preferences are respected. **Allow resuming paused processes** also defaults off: a paused process can only be ended until this option is enabled.
+- **Thresholds** (⌘4) edits each app's Emergency force-end value. The overview shows the RAM-based recommendations on first use; **Use recommended**, then **Save**, returns to adaptive values.
+- **Settings** (⌘,) includes 1/2/5-second sampling, language, event retention, and independent menu-bar visibility/percentage controls. The menu item defaults off, and enabling it shows the percentage by default. Previously saved preferences are respected. **Allow resuming paused processes** appears only when a legacy pause is outstanding and defaults off. New detections do not pause processes.
 
 ## Storage and removal
 
@@ -46,4 +46,4 @@ To uninstall, disable login startup, resolve any paused processes, choose **Quit
 
 ## Versioning
 
-Update `Config/Info.plist`, `Config/Version.xcconfig`, `Sources/MemoryGuardKit/Models.swift`, and the generator's version settings together. `26.11.1` is the first November 2026 release. Increment the integer build number for each distributed build, including rebuilds with the same calendar version. Maintain the English changelog.
+Update `Config/Info.plist`, `Config/Version.xcconfig`, `Sources/MemoryGuardKit/Models.swift`, and the generator's version settings together. `26.12.1` is the first December 2026 release. Increment the integer build number for each distributed build, including rebuilds with the same calendar version. Maintain the English changelog.

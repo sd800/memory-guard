@@ -21,7 +21,7 @@ final class SafetyTests: XCTestCase {
         XCTAssertFalse(SafetyRules.within("/usr/local/bin/node", bundle: "/Applications/Test.app"))
     }
     func testDeadlineIsIndependentOfRecoveryLeaseAndRequiresCurrentPolicy() {
-        var p = DetectionTests().policy()
+        var p = DetectionTests().policy(); p.timeoutSeconds = 120
         var lease = FreezeLease(appID: p.id, process: token(), signingHash: "hash", owner: token(pid: 100), now: 0, timeout: 120)
         XCTAssertEqual(lease.expires, 30); XCTAssertEqual(lease.deadline, 120)
         XCTAssertFalse(SafetyRules.timeoutDue(lease: lease, now: 119, policy: p, guardEnabled: true))
@@ -36,7 +36,7 @@ final class SafetyTests: XCTestCase {
     func testUnsignedAppCannotUseProtection() {
         var s = Settings(); var p = DetectionTests().policy(); p.identity.trusted = false; s.apps = [p]
         XCTAssertFalse(s.valid)
-        p.mode = .monitor; p.emergencyKill = false; s.apps = [p]; XCTAssertTrue(s.valid)
+        p.mode = .monitor; s.apps = [p]; XCTAssertTrue(s.valid)
     }
     func testSettingsMigrationPreservesExistingPolicyAndDefaultsNewVisibilityOff() throws {
         let old = Data(#"{"apps":[],"guardEnabled":true,"showPercentage":true,"startAtLogin":false,"retentionDays":5}"#.utf8)
@@ -84,7 +84,7 @@ final class SafetyTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }; let store = try Store(root: dir)
         var old = GuardEvent(appID: "test", kind: "old"); old.date = Date().addingTimeInterval(-40 * 86400)
-        try store.write(Array(repeating: GuardEvent(appID: "test", kind: "test"), count: 1500) + [old], to: "events.json")
+        try store.write((0..<1500).map { _ in GuardEvent(appID: "test", kind: "test") } + [old], to: "events.json")
         store.event(GuardEvent(appID: "test", kind: "new"))
         let events = try store.events()
         XCTAssertEqual(events.count, 1500); XCTAssertEqual(events.last?.kind, "new"); XCTAssertFalse(events.contains { $0.kind == "old" })

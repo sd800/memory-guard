@@ -2,6 +2,15 @@
 
 Versions follow `YY.M.NUM`; build numbers are monotonically increasing integers.
 
+## 26.12.1 (7) — 2026-12-05
+
+- Replace automatic pause and Emergency limits with one per-app Emergency force-end threshold. Confirmed abnormal growth ends the verified culprit directly.
+- Recommend one third of physical memory in whole GiB: round up at 32 GiB or less, round to nearest above 32 GiB (16 → 6, 32 → 11, 64 → 21).
+- Preserve customized Emergency limits. Migrate old pause-only policies to alerts without granting new termination permission.
+- Record every intervention before execution and append its outcome, including failed attempts. Events shows process/PID, action, reason, available memory/threshold measurements and result.
+- Preserve started actions across restarts, bound pending records during disk failures and keep Emergency protection independent of logging availability.
+- Retain compatibility for previously paused processes; hide obsolete pause/countdown controls from new policies.
+
 ## 26.11.1 (6) — 2026-11-01
 
 - Quit Completely stops the interface and both background services for the current session. It is available in Settings and directly below Quit Interface in the application menu, without a shortcut. Outstanding pauses must be resolved first.

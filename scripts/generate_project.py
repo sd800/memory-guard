@@ -44,7 +44,7 @@ for target in ['GuardAgent', 'GuardRecovery', 'MemoryGuard']:
                         PRODUCT_BUNDLE_IDENTIFIER='local.memoryguard.' + ('app' if is_app else 'agent' if target == 'GuardAgent' else 'recovery'),
                         SWIFT_OPTIMIZATION_LEVEL='-Onone' if name == 'Debug' else '-O', SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG' if name == 'Debug' else '',
                         GENERATE_INFOPLIST_FILE='NO', ENABLE_USER_SCRIPT_SANDBOXING='NO', LD_RUNPATH_SEARCH_PATHS=['$(inherited)', '@executable_path/../Frameworks'],
-                        CURRENT_PROJECT_VERSION='6', MARKETING_VERSION='26.11.1', COMBINE_HIDPI_IMAGES='YES')
+                        CURRENT_PROJECT_VERSION='7', MARKETING_VERSION='26.12.1', COMBINE_HIDPI_IMAGES='YES')
         if is_app: settings.update(INFOPLIST_FILE='Config/Info.plist', EXECUTABLE_NAME='MemoryGuard', PRODUCT_MODULE_NAME='MemoryGuard', ASSETCATALOG_COMPILER_APPICON_NAME='MemoryGuardIcon')
         configs.append(ref(add(target+name, 'XCBuildConfiguration', name=name, buildSettings=settings)))
     config_list = add(target+'configs', 'XCConfigurationList', buildConfigurations=configs, defaultConfigurationIsVisible=0, defaultConfigurationName='Release')

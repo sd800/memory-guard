@@ -23,17 +23,16 @@ public struct History {
         return (last.bytes - first.bytes) / (last.time - first.time)
     }
 }
-public enum Decision: Equatable { case none, freeze, kill }
+public enum Decision: Equatable { case none, kill }
 public struct Detector {
     public private(set) var history = History()
     public private(set) var level: Level = .normal
-    private var consecutive = 0
     private var lowerSince: Double?
     private var lastTime: Double?
     public init() {}
     public mutating func evaluate(bytes: Double, time: Double, thresholds: Thresholds, pressure: Pressure,
-                                  policy: AppPolicy, recoveryReady: Bool, eligible: Bool, cooldown: Bool) -> Decision {
-        if let lastTime, time - lastTime > 6 || time <= lastTime { consecutive = 0; lowerSince = nil }
+                                  policy: AppPolicy, eligible: Bool, cooldown: Bool) -> Decision {
+        if let lastTime, time - lastTime > 6 || time <= lastTime { lowerSince = nil }
         lastTime = time
         history.append(Sample(time: time, bytes: bytes))
         let raw = thresholds.level(bytes)
@@ -53,17 +52,14 @@ public struct Detector {
             } else { lowerSince = nil }
         }
         // Scale growth rules with RAM while retaining useful bounds on small / large Macs.
-        let scale = min(4, max(0.25, thresholds.emergency / (40 * GiB)))
+        let scale = min(4, max(0.25, thresholds.emergency / (21 * GiB)))
         let fast = (history.rate(seconds: 10) ?? 0) > 256 * MiB * scale
         let burst = (history.delta(seconds: 30) ?? 0) > 4 * GiB * scale
         let slow = (history.delta(seconds: 60) ?? 0) > 2 * GiB * scale
         let pressured = pressure == .critical && (history.rate(seconds: 10) ?? 0) > 32 * MiB * scale
         let anomaly = fast || burst || slow || pressured
-        consecutive = anomaly ? consecutive + 1 : 0
         guard policy.enabled, policy.mode == .protect, policy.identity.trusted, eligible, !cooldown else { return .none }
-        // Emergency has its own authorization and never waits for the freeze timeout.
-        if raw == .emergency && anomaly && policy.emergencyKill { return .kill }
-        if raw >= .critical && consecutive >= 3 && recoveryReady { return .freeze }
+        if raw == .emergency && anomaly { return .kill }
         return .none
     }
 }

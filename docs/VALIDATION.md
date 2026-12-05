@@ -1,4 +1,14 @@
-# Release validation — 26.11.1
+# Release validation
+
+## 26.12.1 (7) — 2026-12-05
+
+All 35 Swift package tests passed with zero failures and no skipped fixtures. Tests cover the rounding boundary at 32 GiB, one-threshold force-end without an automatic pause, stable large processes, custom-limit migration and preservation of a saved termination opt-out. Intervention tests check recording before execution, a single final row per attempt, persisted results after reopening, failed attempts, disk-unavailable fallback and its 128-record memory bound. Existing process fixtures exercise real STOP/CONT/KILL signals against disposable helpers.
+
+The release app and both helpers were locally signed and verified; the build script also strictly verifies an extracted release archive. The installed 64 GiB Mac shows one Emergency force-end control and a 21 GiB recommendation, and both background services are running. No production process was deliberately terminated for validation.
+
+A 60-second follow-up on the installed app kept both helper PIDs stable. Agent footprint was 8.16–8.23 MiB at 0.33% average CPU; recovery stayed at 3.03 MiB and 0.03% CPU. Both helpers recorded zero additional disk-written bytes and no state files changed during this observation. This short measurement does not establish long-duration leak freedom.
+
+## Previous release — 26.11.1
 
 Test host: Apple Silicon, 64 GiB physical memory, macOS 26.7.2. The release is locally signed for this personal installation.
 
